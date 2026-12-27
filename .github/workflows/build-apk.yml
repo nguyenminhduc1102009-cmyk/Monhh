@@ -6,7 +6,6 @@ on:
     branches:
       - main
       - master
-
   workflow_dispatch:
 
 permissions:
@@ -18,61 +17,61 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Lấy mã nguồn GitHub
       - name: Checkout Source
         uses: actions/checkout@v4
 
-      # 2. Cài Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Cài Gradle 8.9
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      # 4. Kiểm tra mã nguồn
-      - name: Check Project
+      - name: Find Android Project
+        shell: bash
         run: |
-          test -f AITraLoi/settings.gradle.kts
-          test -f AITraLoi/app/build.gradle.kts
-          echo "AITraLoi project found"
+          if [ -f "settings.gradle.kts" ] && [ -f "app/build.gradle.kts" ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+            echo "Found project at repository root"
 
-      # 5. Build APK Release
-      - name: Build Release APK
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "Missing signing secrets"
+          elif [ -f "AITraLoi/settings.gradle.kts" ] && [ -f "AITraLoi/app/build.gradle.kts" ]; then
+            echo "PROJECT_DIR=AITraLoi" >> "$GITHUB_ENV"
+            echo "Found project inside AITraLoi folder"
+
+          else
+            echo "Android project not found"
+            echo "Repository files:"
+            find . -maxdepth 3 -type f | head -100
             exit 1
           fi
 
-          export KEYSTORE_FILE="$RUNNER_TEMP/aitraloi.p12"
-
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-
-          gradle -p AITraLoi \
-            :app:assembleRelease \
+      - name: Build Debug APK
+        run: |
+          gradle -p "$PROJECT_DIR" \
+            :app:assembleDebug \
             --no-daemon \
             --stacktrace
 
-      # 6. Kiểm tra APK
-      - name: Verify APK
+      - name: Prepare APK
         run: |
-          ls -lh AITraLoi/app/build/outputs/apk/release/
-          test -n "$(find AITraLoi/app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          APK=$(find "$PROJECT_DIR/app/build/outputs/apk/debug" \
+            -name "*.apk" -type f | head -1)
 
-      # 7. Xuất APK
-      - name: Upload Release APK
+          if [ -z "$APK" ]; then
+            echo "APK not found"
+            exit 1
+          fi
+
+          cp "$APK" "$GITHUB_WORKSPACE/AITraLoi.apk"
+          ls -lh "$GITHUB_WORKSPACE/AITraLoi.apk"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AITraLoi-Release-APK
-          path: AITraLoi/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
+          name: AITraLoi-APK
+          path: AITraLoi.apk
           retention-days: 30
